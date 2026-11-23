@@ -138,17 +138,33 @@ if (Test-Path $assets) {
     Copy-Item $assets (Join-Path $dist 'assets') -Recurse -Force
 }
 
-# --- tools ---
-$toolsOut = Join-Path $dist 'tools\libimobiledevice'
+# --- tools (CLI binaries + PowerShell/Python helper scripts) ---
+$toolsRoot = Join-Path $dist 'tools'
+$toolsOut = Join-Path $toolsRoot 'libimobiledevice'
+New-Item -ItemType Directory -Force -Path $toolsOut | Out-Null
 if (-not $SkipTools) {
     $localTools = Join-Path $SourceDir 'tools\libimobiledevice'
     if (Test-Path (Join-Path $localTools 'idevice_id.exe')) {
-        Write-Host "Copying tools from source ..."
-        New-Item -ItemType Directory -Force -Path $toolsOut | Out-Null
+        Write-Host "Copying CLI from source ..."
         Copy-Item (Join-Path $localTools '*') $toolsOut -Recurse -Force
     } else {
-        Write-Host "Fetching tools ..."
+        Write-Host "Fetching CLI ..."
         & (Join-Path $PSScriptRoot 'fetch-tools.ps1') -OutDir $toolsOut
+    }
+}
+# Scripts required by GUI (download-one.ps1 etc.) — must sit in tools\, not only libimobiledevice\
+$scriptsSrc = Join-Path $SourceDir 'tools'
+$scriptNames = @(
+    'download-one.ps1', 'download_one.py',
+    'list-versions-dump.ps1', 'list_versions_dump.py',
+    'list-purchases-dump.ps1', 'list_purchases_dump.py',
+    'list-purchases-find.ps1', 'bulk-download.ps1'
+)
+foreach ($name in $scriptNames) {
+    $src = Join-Path $scriptsSrc $name
+    if (Test-Path $src) {
+        Copy-Item $src (Join-Path $toolsRoot $name) -Force
+        Write-Host "OK  tools\$name"
     }
 }
 
