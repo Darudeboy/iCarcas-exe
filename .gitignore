@@ -1,0 +1,27 @@
+# Build output
+dist/
+build/
+*.spec.bak
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Downloaded native tools (fetched by scripts)
+tools/
+_source/
+_extract*/
+
+# Local packages / runtime
+packages/
+*.ipa
+logs/
+.ipatool/
+diagnostics/
+
+# OS / IDE
+Thumbs.db
+Desktop.ini
+.DS_Store
+.idea/
+.vscode/
