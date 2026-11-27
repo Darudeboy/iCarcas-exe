@@ -1,0 +1,111 @@
+name: Build and publish Windows release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag (for example v0.4.0)"
+        required: true
+        default: "v0.4.0"
+        type: string
+      source_ref:
+        description: "iCarcas source branch, tag or commit"
+        required: true
+        default: "main"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Validate release tag
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.version }}
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$') {
+            throw "Expected a version tag like v0.4.0"
+          }
+
+      - name: Check out release repository
+        uses: actions/checkout@v4
+
+      - name: Check out application source
+        uses: actions/checkout@v4
+        with:
+          repository: Darudeboy/iCarcas
+          ref: ${{ inputs.source_ref }}
+          path: _source/iCarcas
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+
+      - name: Verify source version
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.version }}
+        run: |
+          $pyproject = Get-Content "_source/iCarcas/pyproject.toml" -Raw
+          if ($pyproject -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw "Version missing in pyproject.toml" }
+          $sourceVersion = $Matches[1]
+          if ("v$sourceVersion" -ne $env:RELEASE_TAG) {
+            throw "Source version $sourceVersion does not match release tag $env:RELEASE_TAG"
+          }
+
+      - name: Build portable Windows application
+        shell: pwsh
+        run: |
+          ./scripts/build-portable.ps1 -SourceDir "$PWD/_source/iCarcas"
+          if (!(Test-Path "dist/iCarcas/iCarcas.exe")) { throw "Missing iCarcas.exe" }
+          foreach ($name in @("ipatool.exe", "idevice_id.exe", "ideviceinfo.exe", "ideviceinstaller.exe", "idevicepair.exe")) {
+            if (!(Test-Path "dist/iCarcas/tools/libimobiledevice/$name")) { throw "Missing tool: $name" }
+          }
+          if (!(Test-Path "dist/iCarcas/tools/download-one.ps1")) { throw "Missing download helper" }
+
+      - name: Package release ZIP
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist/iCarcas" -DestinationPath "dist/iCarcas-windows.zip" -Force
+          if ((Get-Item "dist/iCarcas-windows.zip").Length -lt 1000000) { throw "ZIP unexpectedly small" }
+          Get-FileHash "dist/iCarcas-windows.zip" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  iCarcas-windows.zip" } |
+            Set-Content "dist/SHA256SUMS.txt" -Encoding ascii
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: iCarcas-windows-${{ inputs.version }}
+          path: |
+            dist/iCarcas-windows.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.version }}
+          name: iCarcas ${{ inputs.version }} — Windows
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          body: |
+            Portable Windows build from [iCarcas](https://github.com/Darudeboy/iCarcas), source ref: \`${{ inputs.source_ref }}\`.
+            Download \`iCarcas-windows.zip\`, extract it, and run \`iCarcas.exe\`.
+            Apple Mobile Device Support may be required to connect iPhone/iPad.
+            Windows GUI/device end-to-end testing is not automated.
+          files: |
+            dist/iCarcas-windows.zip
+            dist/SHA256SUMS.txt
+          fail_on_unmatched_files: true
